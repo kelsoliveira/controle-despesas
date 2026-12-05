@@ -284,7 +284,7 @@
     const month = invoiceMonth || header.invoiceMonth || '';
     const a = parseStatementLines(text, month);
     const b = parseAppScreens(text, month);
-    const items = dedupe(a.length >= b.length ? a : b);
+    const items = a.length >= b.length ? a : b; // repetidos de prints sobrepostos são tratados na importação (só para imagens)
     return { ...header, detectedMonth: header.invoiceMonth || '', invoiceMonth: month, items, strategy: a.length >= b.length ? 'pdf' : 'app' };
   }
 

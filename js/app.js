@@ -763,7 +763,7 @@
     const groups = duplicateGroups();
     return `
       ${groups.length ? `<div class="panel" style="margin-bottom:20px;border-color:color-mix(in srgb, var(--warn) 45%, var(--border))">
-        <div class="panel-head">${icon('alert')}<h2>Possíveis lançamentos duplicados</h2><span class="sub">${groups.length} grupo(s) — mesmo cartão, mesmo valor e datas próximas</span></div>
+        <div class="panel-head">${icon('alert')}<h2>Possíveis lançamentos duplicados</h2><span class="sub">${groups.length} grupo(s) — mesmo cartão, mesmo valor e datas próximas</span><span class="spacer"></span><button class="btn btn-sm btn-danger" type="button" id="dupKeepFirst">${icon('trash')}Manter só o primeiro de cada grupo</button></div>
         ${groups.map((g, gi) => `<div class="dup-group">
           ${g.map((t) => `<div class="list-item">
             <div class="grow"><div class="cell-title">${esc(t.desc)}</div><div class="cell-sub">${fmt.date(t.date) || 'sem data'} · ${esc(Core.accountName(t.account))} · ${t.installments > 1 ? t.installments + 'x de ' : ''}${fmt.money(t.amount)} · 1ª parcela na fatura ${t.firstMonth ? fmt.month(t.firstMonth) : '—'}</div></div>
@@ -812,6 +812,14 @@
       const t = S().transactions.find((x) => x.id === b.dataset.dupdel);
       if (confirm(`Excluir “${t.desc}” (${t.installments}x de ${fmt.money(t.amount)})?`)) { S().transactions = S().transactions.filter((x) => x !== t); commit('Duplicado excluído'); }
     }));
+    const kf = $('#dupKeepFirst'); if (kf) kf.addEventListener('click', () => {
+      const groups = duplicateGroups();
+      const extra = groups.flatMap((g) => g.slice(1));
+      if (!extra.length || !confirm(`Excluir ${extra.length} lançamento(s) repetido(s), mantendo o primeiro de cada um dos ${groups.length} grupos?`)) return;
+      const ids = new Set(extra.map((t) => t.id));
+      S().transactions = S().transactions.filter((t) => !ids.has(t.id)); Core.save(); render();
+      toast(`${extra.length} duplicado(s) excluídos`, { label: 'Desfazer', run: () => { S().transactions.push(...extra); commit('Exclusão desfeita'); } });
+    });
     $$('[data-dupok]').forEach((b) => b.addEventListener('click', () => {
       const g = duplicateGroups()[+b.dataset.dupok]; S().dupIgnore = S().dupIgnore || {};
       for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) S().dupIgnore[[g[i].id, g[j].id].sort().join('|')] = true;
@@ -1205,6 +1213,7 @@
           <b>Prints não mostram qual mês está selecionado no app.</b> Ajuste o campo “Fatura” para o mês da aba destacada no app do banco (ex.: “Jan 27”) — ele define as parcelas e evita lançamentos duplicados. Itens cortados no topo/rodapé do print podem vir sem data ou sem o nº de parcelas: confira.
           <label class="check" style="margin-top:8px;display:flex"><input type="checkbox" id="impMonthOk" ${imp.monthOk ? 'checked' : ''}/> Confirmo que estes prints são da fatura de <b>&nbsp;${fmt.monthLong(imp.invoiceMonth)}</b></label></div></div>` : ''}
         ${imp.sheets.map(sheetMapHTML).join('')}
+        ${imp.items.some((i) => i.repeat) ? `<div class="alert mt" style="margin-bottom:0">${icon('info')}<div><b>${imp.items.filter((i) => i.repeat).length} lançamento(s) aparecem duas vezes no arquivo</b> (a mesma compra com outra parcela, como na seção “próximas faturas”) — vieram desmarcados.</div></div>` : ''}
         ${dups ? `<div class="alert mt" style="margin-bottom:0">${icon('info')}<div><b>${dups} lançamento(s) já existem</b> neste cartão com o mesmo valor e parcelas — vieram desmarcados.</div></div>` : ''}
         <div class="table-wrap mt"><table class="review">
           <thead><tr><th><input type="checkbox" id="impAll" ${sel.length === imp.items.length ? 'checked' : ''} aria-label="Selecionar todos"/></th><th>Data</th><th>Descrição</th><th>Categoria</th>${card(imp.account) ? '<th>Portador</th>' : ''}<th>Parcela</th><th class="r">Valor da parcela</th><th>Situação</th></tr></thead>
@@ -1216,7 +1225,7 @@
             ${card(imp.account) ? `<td><select data-i="${i}" data-f="holderSel">${(() => { const h = importHolder(it); return holderOptions(card(imp.account), h, h.startsWith('new:') ? [{ id: h, name: h.slice(4) + ' (novo)' }] : []); })()}</select></td>` : ''}
             <td><div class="parc"><input type="number" min="1" max="72" data-i="${i}" data-f="n" value="${it.n}" /><span>de</span><input type="number" min="1" max="72" data-i="${i}" data-f="of" value="${it.of}" /></div></td>
             <td class="r"><input type="number" step="0.01" data-i="${i}" data-f="amount" value="${it.amount}" class="r" /></td>
-            <td>${it.self ? '<span class="badge" title="Transferência entre suas contas — não é gasto">conta própria</span>' : ''}${it.dup ? `<span class="badge warn" title="${esc((it.dupOf ? it.dupOf.desc + ' · ' + fmt.date(it.dupOf.date) + ' · ' + it.dupOf.installments + 'x' : ''))}">já existe${it.dupOf ? ': ' + esc(it.dupOf.desc.slice(0, 22)) : ''}</span>` : it.income ? '<span class="badge" title="Entradas não são gastos — a renda é informada em Configurações">entrada</span>' : '<span class="badge good">novo</span>'}</td>
+            <td>${it.repeat ? '<span class="badge warn" title="A mesma compra aparece de novo no arquivo com outra parcela (ex.: seção de próximas faturas)">repetido no arquivo</span>' : ''}${it.maybeRepeat ? '<span class="badge" title="Mesma data, valor e parcela de outro item deste arquivo — confira se não é repetição">igual a outro item?</span>' : ''}${it.self ? '<span class="badge" title="Transferência entre suas contas — não é gasto">conta própria</span>' : ''}${it.dup ? `<span class="badge warn" title="${esc((it.dupOf ? it.dupOf.desc + ' · ' + fmt.date(it.dupOf.date) + ' · ' + it.dupOf.installments + 'x' : ''))}">já existe${it.dupOf ? ': ' + esc(it.dupOf.desc.slice(0, 22)) : ''}</span>` : it.income ? '<span class="badge" title="Entradas não são gastos — a renda é informada em Configurações">entrada</span>' : it.repeat || it.self ? '' : '<span class="badge good">novo</span>'}</td>
           </tr>`).join('')}</tbody>
         </table></div>
         <div class="toolbar mt" style="margin-bottom:0">
@@ -1263,7 +1272,8 @@
     let header = {};
     imp.bankInvest = [];
     const bankItems = []; // cada Pix é um lançamento: não passa pela remoção de repetidos dos prints
-    imp.texts.forEach((t) => {
+    const pdfItems = [];  // PDF: cada linha é um lançamento (duas corridas iguais no mesmo dia são duas)
+    imp.texts.forEach((t, ti) => {
       if (Parsers.isBankStatement(t)) { // extrato de conta: só Pix de saída + movimentos de investimento
         const b = Parsers.parseBankStatement(t);
         header.bank = true;
@@ -1275,10 +1285,10 @@
       if (r.total && !header.total) header.total = r.total;
       if (r.detectedMonth && !header.invoiceMonth) header.invoiceMonth = r.detectedMonth; // só o vencimento lido do arquivo
       if (r.open) header.open = true;
-      all.push(...r.items);
+      if ((imp.textSrc || [])[ti] === 'img') all.push(...r.items); else pdfItems.push(...r.items);
     });
     const textItems = Parsers.dedupe(all.splice(0)); // prints que se sobrepõem
-    all.push(...textItems, ...bankItems);
+    all.push(...textItems, ...pdfItems, ...bankItems);
     imp.sheets.forEach((sh) => {
       const rows = sh.sheets[sh.sel].rows;
       const due = Parsers.detectSheetInvoice(rows);
@@ -1297,19 +1307,33 @@
       const desc = al ? al.desc : it.desc;
       return { ...it, desc, auto: desc, category: al && al.category ? al.category : catFromLabel(it.catLabel, desc, it.amount), on: true };
     });
+    markRepeats();
     markDups();
+  }
+  /** Mesma compra listada duas vezes no arquivo (mesma data, valor e nº de parcelas): fica a de menor parcela. */
+  function markRepeats() {
+    const list = imp.items.filter((it) => !it.self && it.date).sort((a, b) => a.n - b.n);
+    list.forEach((it, i) => {
+      if (it.repeat || it.maybeRepeat) return;
+      for (let j = i + 1; j < list.length; j++) {
+        const o = list[j];
+        if (o.repeat || o.maybeRepeat || o.date !== it.date || o.of !== it.of || Math.abs(o.amount - it.amount) > 0.015) continue;
+        if (o.n !== it.n) { o.repeat = true; o.on = false; } // ex.: 02/10 e 03/10 da mesma compra (próximas faturas)
+        else if (Math.abs(o.amount - it.amount) < 0.005) o.maybeRepeat = true; // mesma parcela e valor: só avisa
+      }
+    });
   }
   function markDups() {
     imp.items.forEach((it) => {
       it.dup = !!imp.account && isDuplicate(it);
       it.income = imp.account === 'conta' && it.amount < 0; // entrada (salário, Pix recebido) não é gasto
-      if (it.dup || it.income || it.self) it.on = false; // Pix para conta própria não é gasto
+      if (it.dup || it.income || it.self || it.repeat) it.on = false; // Pix para conta própria não é gasto
     });
   }
 
   async function handleFiles(files) {
     if (!files.length) return;
-    imp.busy = true; imp.fromPrints = false; imp.monthOk = false; imp.texts = []; imp.sheets = []; imp.items = []; imp.header = {}; imp.invoiceMonth = ''; imp.monthMode = 'invoice'; imp.files = files.map((f) => f.name);
+    imp.busy = true; imp.fromPrints = false; imp.monthOk = false; imp.texts = []; imp.textSrc = []; imp.sheets = []; imp.items = []; imp.header = {}; imp.invoiceMonth = ''; imp.monthMode = 'invoice'; imp.files = files.map((f) => f.name);
     const setProg = (msg, frac) => { imp.progress = msg; const p = $('#impProg'), b = $('#impBar'); if (p) p.textContent = msg; if (b && frac != null) b.style.width = Math.max(5, frac * 100) + '%'; };
     render();
     try {
@@ -1325,11 +1349,11 @@
           imp.sheets.push({ file: f.name, sheets, sel: bestI, map, neg: Parsers.negativesAreExpenses(sheets[bestI].rows, map) });
         } else if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
           setProg('Lendo PDF ' + label, i / files.length);
-          imp.texts.push(await Importer.pdfToText(f, askPdfPassword));
+          imp.texts.push(await Importer.pdfToText(f, askPdfPassword)); imp.textSrc.push('pdf');
         } else if (f.type.startsWith('image/')) {
           imp.fromPrints = true;
           setProg('Reconhecendo texto do print ' + label + ' — pode levar alguns segundos', i / files.length);
-          imp.texts.push(await Importer.imageToText(f, (p) => setProg(`Reconhecendo texto ${label}: ${Math.round(p * 100)}%`, (i + p) / files.length)));
+          imp.texts.push(await Importer.imageToText(f, (p) => setProg(`Reconhecendo texto ${label}: ${Math.round(p * 100)}%`, (i + p) / files.length))); imp.textSrc.push('img');
         }
       }
       await Importer.releaseOcr();
@@ -1388,7 +1412,7 @@
 
     $('#impAcc').addEventListener('change', (e) => {
       if (e.target.value === '__new') { e.target.value = imp.account; cardForm(null, (id) => { imp.account = id; markDups(); render(); }); return; }
-      imp.account = e.target.value; imp.items.forEach((it) => { if (!it.dup) it.on = true; }); markDups(); render();
+      imp.account = e.target.value; imp.items.forEach((it) => { if (!it.dup && !it.repeat && !it.self) it.on = true; }); markDups(); render();
     });
     $('#impMonth').addEventListener('change', (e) => { if (!e.target.value) return; imp.invoiceMonth = e.target.value; imp.monthOk = false; reparse(); render(); });
     const ut = $('#impUseTotal'); if (ut) ut.addEventListener('change', () => { imp.useTotal = ut.checked; });
