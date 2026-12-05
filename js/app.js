@@ -638,7 +638,8 @@
     const c = card(ui.cardSel); if (!c) return;
     const cm = ui.cardMonth || ui.month, key = c.id + '|' + cm;
     const p = $('#invPaid'); if (p) p.addEventListener('change', () => { if (p.checked) S().invoicePaid[key] = true; else delete S().invoicePaid[key]; commit('Fatura atualizada'); });
-    const chip = $('#chips .chip.active'); if (chip) chip.scrollIntoView({ inline: 'center', block: 'nearest' });
+    const chip = $('#chips .chip.active'), chips = $('#chips');
+    if (chip && chips) chips.scrollLeft = chip.offsetLeft - chips.offsetLeft - (chips.clientWidth - chip.offsetWidth) / 2; // só na horizontal: não rola a página
     bindReorder();
     bindTxActions();
   }
@@ -1781,11 +1782,15 @@
     $('#monthLabel').textContent = cap(fmt.monthLong(ui.month));
     $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === name));
     const view = $('#view');
+    const keepY = window.scrollY; // redesenhar não pode mudar a posição da rolagem
+    view.style.minHeight = view.offsetHeight + 'px'; // evita "encolher" a página durante a troca do conteúdo
     view.innerHTML = r.view();
     hydrateIcons(view);
     r.after();
     $$('[data-act]', view).forEach((b) => b.addEventListener('click', () => ACT[b.dataset.act]()));
     updateFolderStatus();
+    view.style.minHeight = '';
+    if (Math.abs(window.scrollY - keepY) > 1) window.scrollTo(0, Math.min(keepY, document.documentElement.scrollHeight));
   }
   const ACT = {
     'card-new': () => cardForm(), 'card-edit': () => cardForm(card(ui.cardSel)), 'inv-override': () => overrideForm(),
@@ -1817,7 +1822,8 @@
     $('#nav').addEventListener('click', () => $('#sidebar').classList.remove('open'));
     window.addEventListener('hashchange', () => {
       ui.sel.clear(); render(); $('#view').focus({ preventScroll: true }); window.scrollTo(0, 0); });
-    let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+    // no celular a barra de endereço some/aparece ao rolar e dispara "resize": só redesenha se a largura mudar
+    let rt, lastW = window.innerWidth; window.addEventListener('resize', () => { if (window.innerWidth === lastW) return; lastW = window.innerWidth; clearTimeout(rt); rt = setTimeout(render, 150); });
     render();
     await Store.init();
     updateFolderStatus();
