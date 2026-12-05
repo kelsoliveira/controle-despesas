@@ -71,22 +71,24 @@
   function parseStatementLines(text, invoiceMonth) {
     const items = [];
     const re = /(?:^|\s)(\d{2})\/(\d{2})(?!\/\d)\s+(.+?)\s*(?:(?:PARC(?:ELA)?\.?\s*)?\(?\b(\d{1,2})\s?\/\s?(\d{1,2})\)?)?\s+(-\s?)?(?:R\s?\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})(\s?-)?(?=\s|$)/i;
+    const reAll = new RegExp(re.source, 'gi');
     let curRef = '';
     for (const raw of normalizeStatement(text).split(/\n/)) {
       const line = raw.replace(/\s+/g, ' ').trim();
       // início da seção de um cartão: "5373.63**.****.4019" ou "final 4019"
       const cr = line.match(/\d{4}[.\s]?\d{2}\*{2}[.\s]?\*{4}[.\s]?(\d{4})|\bfinal\s*(\d{4})\b|X{4}[.\s]?X{4}[.\s]?X{4}[.\s]?(\d{4})/i);
       if (cr) curRef = cr[1] || cr[2] || cr[3];
-      const m = line.match(re);
-      if (!m) continue;
-      const [, dd, mm, descRaw, pn, pof, neg1, val, neg2] = m;
-      if (+mm < 1 || +mm > 12 || +dd < 1 || +dd > 31) continue;
-      const desc = descRaw.replace(/\s+/g, ' ').trim();
-      if (!desc || SKIP.test(desc)) continue;
-      let n = 1, of = 1;
-      if (pn && pof && +pof >= +pn && +pof > 1 && +pof <= 72) { n = +pn; of = +pof; }
-      const amount = toNum(val) * (neg1 || neg2 ? -1 : 1);
-      items.push({ date: inferYear(+dd, +mm, invoiceMonth, n), desc: cleanMerchant(desc), raw: desc, amount, n, of, ref: curRef });
+      // faturas em 2 colunas: uma linha pode ter vários lançamentos (ex.: pagamento | compra)
+      for (const m of line.matchAll(reAll)) {
+        const [, dd, mm, descRaw, pn, pof, neg1, val, neg2] = m;
+        if (+mm < 1 || +mm > 12 || +dd < 1 || +dd > 31) continue;
+        const desc = descRaw.replace(/\s+/g, ' ').trim();
+        if (!desc || SKIP.test(desc)) continue; // ignora só este lançamento, não a linha toda
+        let n = 1, of = 1;
+        if (pn && pof && +pof >= +pn && +pof > 1 && +pof <= 72) { n = +pn; of = +pof; }
+        const amount = toNum(val) * (neg1 || neg2 ? -1 : 1);
+        items.push({ date: inferYear(+dd, +mm, invoiceMonth, n), desc: cleanMerchant(desc), raw: desc, amount, n, of, ref: curRef });
+      }
     }
     return items;
   }
@@ -141,7 +143,7 @@
     'duque de caxias', 'nova iguacu', 'sao goncalo', 'osasco', 'carapicuiba', 'santana de parnaiba', 'alphaville', 'paulinia', 'indaiatuba'];
   const CITY_RE = CITIES.map((c) => c.replace(/ /g, '\\s*')).sort((a, b) => b.length - a.length).join('|');
   const GATEWAYS = new Set(['dl', 'ebn', 'pg', 'pag', 'pagseguro', 'pagbank', 'mp', 'mercadopago', 'pp', 'paypal', 'ec', 'dm', 'ifd', 'iz', 'sumup', 'stone', 'picpay', 'hna', 'ce', 'ton', 'cielo', 'getnet', 'zp', 'pay', 'ppro', 'pix', 'sympla']);
-  const BRANDS = [[/amazon\s*mktplc|amazon\s*marketplace|^amazon(\s*br)?$|amazonbr|amazon/, 'Amazon'], [/mercado\s*livre|mercadolivre|^mercado$/, 'Mercado Livre'],
+  const BRANDS = [[/amazon\s*mktplc|amazon\s*marketplace|^amazon(\s*(br|prime|servicos|com|\.com\.br))?\W*$|^amazonbr|^amazon\s*br|^amazon\s*prime\b/, 'Amazon'], [/mercado\s*livre|mercadolivre|^mercado$/, 'Mercado Livre'],
     [/shopee/, 'Shopee'], [/playstation|^psn/, 'PlayStation Store'], [/drogasil|droga\s*raia|^raia\b/, 'Raia Drogasil'], [/ifood/, 'iFood'],
     [/^uber|uber\s*trip|ubereats/, 'Uber'], [/netflix/, 'Netflix'], [/spotify/, 'Spotify'], [/aliexpress/, 'AliExpress'], [/magalu|magazine\s*luiza/, 'Magalu'],
     [/^99\s*(app|pop|tecnologia)/, '99'], [/google/, 'Google'], [/apple\.com|itunes/, 'Apple'], [/steam/, 'Steam'], [/nintendo/, 'Nintendo']];
@@ -153,6 +155,18 @@
       prev = s;
       s = s.replace(/(\w{3,}?)(bra|br)$/i, (m, a) => (/^(sob|lib|cob|zeb)$/i.test(a) ? m : a)).trim(); // "paulobra" → "paulo"
       if (!cityDone) s = s.replace(new RegExp('\\s*(' + CITY_RE + ')$', 'i'), (m) => { if (s.length - m.length >= 3) { cityDone = true; return ''; } return m; }).trim();
+      if (!cityDone) {
+        const low = s.toLowerCase();
+        for (const c of CITIES) {
+          const cs = c.replace(/ /g, '') + 'bra';
+          if (cs.length < 8) continue;
+          for (let k = cs.length - 1; k >= 4; k--) {
+            const piece = cs.slice(0, k);
+            if (low.endsWith(piece) && /[a-z]/i.test(s.charAt(s.length - k - 1)) && s.length - k >= 3) { s = s.slice(0, s.length - k).trim(); cityDone = true; break; }
+          }
+          if (cityDone) break;
+        }
+      }
       const last = s.match(/\s([a-z]{5,})$/i); // cidade truncada (ex.: "Florianop")
       if (last && CITIES.some((c) => c.replace(/ /g, '').startsWith(last[1].toLowerCase()) && c.replace(/ /g, '') !== last[1].toLowerCase())) s = s.slice(0, last.index).trim();
       s = s.replace(SUFFIX, (m) => (s.length - m.length >= 3 ? '' : m)).trim();
