@@ -185,6 +185,91 @@
     return tidy(s);
   }
 
+  // ======================== Extrato de conta corrente (Pix, resgates, aplicações) ========================
+  const isBankStatement = (text) => /extrato\s+(de\s+)?conta\s+corrente|lan[cç]amentos[\s\S]{0,80}saldo\s*\(R\$\)/i.test(text);
+  const deaccent = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const BANK_TYPES = ['PAGAMENTO DE PIX QR CODE', 'PAGAMENTO DE PIX QR', 'PAGAMENTO DE PIX', 'PIX ENVIADO', 'PIX RECEBIDO', 'PIX AGENDADO', 'PIX TRANSF', 'PIX DEVOLVIDO',
+    'PAGAMENTO DE BOLETO', 'PAGAMENTO DE FATURA', 'PAGAMENTO', 'RESGATE', 'ENTRADA', 'SAIDA', 'SALARIO', 'RENDIMENTOS', 'TRANSFERENCIA', 'TED', 'DOC', 'TARIFA', 'APLICACAO'];
+  // nomes de empresas/órgãos: ficam; nomes de pessoas são trocados por "pessoa física"
+  const COMPANY = /\b(LTDA|S\/?A|S A|ME|EIRELI|EPP|MEI|CIA|COMERCIO|COM|SERVICOS|SERV|INSTITUICAO|PAGAMENTO|PAGAMENTOS|TELECOM|BRAS|BRASIL|ENERGIA|AGUAS|SANEAMENTO|DETRAN|SEFAZ|PREFEITURA|MARKETPLACE|CLARO|VIVO|TIM|OI|BANCO|BANK|DROGA\w*|FARMA\w*|MERCADO|SUPERMERCADO|ATACAD\w*|POSTO|LOJA|LOJAS|CAFE|RESTAURANTE|LANCHONETE|PADARIA|PANIFICADORA|IFOOD|UBER|SHOPEE|AMAZON|MAGAZINE|DISPLAY|MULTIDISPLAY|ANJO|IGREJA|ESCOLA|COLEGIO|FACULDADE|CLINICA|HOSPITAL|LABORATORIO|ACADEMIA|PET|PETSHOP|VET|DROGAVET|DISTRIBUIDORA|INDUSTRIA|TECNOLOGIA|EDUCACAO|SEGUROS|SEGURADORA|CONDOMINIO|ASSOCIACAO|COOPERATIVA|SINDICATO|GOVERNO|RECEITA|CORREIOS|COMPANHIA|EMPRESA|HOLDING|GRUPO|ELETRO\w*|AUTO|PECAS|MOTOS|TRANSPORTE|VIAGENS|TURISMO|HOTEL|ESTACIONAMENTO|PEDAGIO|RECARGA|PIX)\b/;
+  const CONNECT = /^(DE|DA|DO|DOS|DAS|E)$/;
+
+  function counterparty(desc, holderTokens) {
+    const d = deaccent(desc).toUpperCase().replace(/\s+/g, ' ').trim();
+    if (!d) return { kind: 'unknown', label: '' };
+    const words = d.split(' ').filter((w) => !CONNECT.test(w));
+    if (holderTokens.length >= 2 && holderTokens.slice(0, 2).every((t) => words.includes(t))) return { kind: 'self', label: 'Transferência para conta própria' };
+    if (COMPANY.test(d) || words.length <= 1) return { kind: 'company', label: cleanMerchant(tidy(desc)) };
+    return { kind: 'person', label: 'Pix para pessoa física' };
+  }
+
+  /** Lê um extrato de conta corrente. Nomes de pessoas não saem desta função (só "pessoa física"). */
+  function parseBankStatement(text) {
+    const lines = text.split(/\n/);
+    // titular (só para reconhecer transferências para si mesmo; não é devolvido)
+    let holderTokens = [];
+    for (let i = 0; i < Math.min(lines.length, 25); i++) {
+      const cand = deaccent(lines[i]).trim().split(/\s{2,}|CPF/i)[0].trim();
+      if (/^[A-Z]{2,}( [A-Z]{1,}){1,7}$/.test(cand) && !/SALDO|EXTRATO|LIMITE|CONTA|LANCAMENTOS|PERIODO|AGENCIA/.test(cand)) {
+        holderTokens = cand.split(/\s+/).filter((w) => w.length > 1 && !CONNECT.test(w));
+        break;
+      }
+    }
+    const MONEY = /(-?\d{1,3}(?:\.\d{3})*,\d{2})\s*$/;
+    const STOP = /^\s*(Data\s+Lan|Saldo\b|Limite\b|Per[ií]odo|Extrato|Lan[cç]amentos\s*$|Informa[cç]|Aviso|Os saldos|Consultas|Reclama|Deficiente|[•*])/i;
+    const entries = [];
+    let cur = null;
+    // Cada data abre um lançamento; tipo, descrição e valor podem vir na mesma linha ou nas seguintes
+    // (o leitor de PDF nem sempre mantém a linha da tabela unida). Data + valor sem texto = saldo do dia (ignorado).
+    const flush = () => {
+      if (cur && cur.value != null && cur.parts.length) {
+        const first = cur.parts[0];
+        let type = first.length > 1 ? first[0] : '', desc = first.length > 1 ? first.slice(1).join(' ') : '';
+        if (!type) {
+          const up = deaccent(first[0]).toUpperCase();
+          const t = BANK_TYPES.find((k) => up.startsWith(k));
+          type = t ? first[0].slice(0, t.length) : first[0]; desc = t ? first[0].slice(t.length).trim() : '';
+        }
+        cur.parts.slice(1).forEach((cols) => {
+          if (cols.length > 1) { type += ' ' + cols[0]; desc += ' ' + cols.slice(1).join(' '); }
+          else if (/^CODE$/i.test(cols[0])) type += ' CODE';
+          else desc += ' ' + cols[0];
+        });
+        entries.push({ date: cur.date, type: type.trim(), desc: desc.trim(), amount: toNum(cur.value) });
+      }
+      cur = null;
+    };
+    const take = (txt) => {
+      let rest = txt.trim();
+      const mv = rest.match(MONEY);
+      if (mv && cur.value == null) { cur.value = mv[1]; rest = rest.slice(0, mv.index).trim(); }
+      else if (mv) return; // outro valor (ex.: saldo) — ignora
+      if (rest && cur.parts.length < 3) cur.parts.push(rest.split(/\s{2,}/).map((c) => c.trim()).filter(Boolean));
+    };
+    for (const raw of lines) {
+      const line = raw.replace(/\t/g, '   ').replace(/\s+$/, '');
+      if (!line.trim()) continue;
+      if (STOP.test(line)) { flush(); continue; }
+      const m = line.match(/^\s*(\d{2})\/(\d{2})\/(\d{4})(?!\d)\s*(.*)$/);
+      if (m) { flush(); cur = { date: `${m[3]}-${m[2]}-${m[1]}`, value: null, parts: [] }; if (m[4]) take(m[4]); continue; }
+      if (cur) take(line);
+    }
+    flush();
+    const out = { pix: [], invest: [], counts: { pixOut: 0, self: 0 } };
+    for (const e of entries) {
+      const T = deaccent(e.type).toUpperCase().replace(/\s+/g, ' ');
+      const D = deaccent(e.desc).toUpperCase();
+      if (/RESGATE/.test(T + ' ' + D) && e.amount > 0) { out.invest.push({ date: e.date, type: 'resgate', amount: e.amount, product: /COFRINHO/.test(D) ? 'Cofrinhos' : tidy(e.desc) || 'Investimento' }); continue; }
+      if (/APLICAC/.test(T + ' ' + D) && e.amount < 0) { out.invest.push({ date: e.date, type: 'aplicacao', amount: -e.amount, product: /COFRINHO/.test(D) ? 'Cofrinhos' : tidy(e.desc.replace(/APLICACAO/i, '')) || 'Investimento' }); continue; }
+      if (/^(PIX ENVIADO|PAGAMENTO DE PIX|PIX AGENDADO|PIX TRANSF)/.test(T) && e.amount < 0) {
+        const cp = counterparty(e.desc, holderTokens);
+        out.counts.pixOut++; if (cp.kind === 'self') out.counts.self++;
+        out.pix.push({ date: e.date, desc: cp.label || 'Pix enviado', raw: cp.kind === 'person' ? '' : 'pix:' + D, amount: -e.amount, n: 1, of: 1, self: cp.kind === 'self', person: cp.kind === 'person', qr: /QR/.test(T) });
+      }
+    }
+    return out;
+  }
+
   /** Remove itens repetidos (prints que se sobrepõem). */
   function dedupe(items) {
     const seen = new Set();
@@ -395,6 +480,6 @@
     return rows.filter((r) => r.some((c) => String(c).trim() !== ''));
   }
 
-  const api = { normalizeStatement, detectSheetInvoice, cleanMerchant, cellToDate, cellToNumber, cellToParcela, detectSheetMapping, sheetColumns, negativesAreExpenses, sheetToItems, parseCSV, parseText, parseStatementLines, parseAppScreens, detectHeader, guessCategory, dedupe, inferYear, ymAdd, ymDiff };
+  const api = { isBankStatement, parseBankStatement, normalizeStatement, detectSheetInvoice, cleanMerchant, cellToDate, cellToNumber, cellToParcela, detectSheetMapping, sheetColumns, negativesAreExpenses, sheetToItems, parseCSV, parseText, parseStatementLines, parseAppScreens, detectHeader, guessCategory, dedupe, inferYear, ymAdd, ymDiff };
   if (typeof module !== 'undefined') module.exports = api; else root.Parsers = api;
 })(typeof window !== 'undefined' ? window : globalThis);

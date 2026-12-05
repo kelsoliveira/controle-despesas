@@ -14,10 +14,13 @@ window.SEED = {
     payWithPrevIncome: true,  // faturas que vencem no início do mês são pagas com a renda do mês anterior
     prevIncomeDay: 10,        // …se vencerem até este dia
     prevIncomeFixed: false,   // aplicar a mesma regra às despesas fixas
+    selic: 13.75,             // Selic meta (% a.a.) — editável em Investimentos
+    selicDate: '2026-12-05',
     theme: 'auto',
     startMonth: ''
   },
   cards: [],
+  investments: { products: [], moves: [] },  // produtos (saldo, % do CDI…) e movimentos (resgates/aplicações)
   extraIncome: [],   // rendas extras: { id, name, kind: 'ferias'|'13'|'bonus'|'outro', amount, month: 'AAAA-MM', yearly }
   invoiceOverrides: {},
   invoicePaid: {},

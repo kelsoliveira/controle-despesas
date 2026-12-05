@@ -496,7 +496,7 @@
       <td class="sel-col"><input type="checkbox" data-sel="${t.id}" ${ui.sel.has(t.id) ? 'checked' : ''} aria-label="Selecionar"/></td>
       <td class="grip-col">${draggable ? `<span class="grip" title="Arraste para reordenar">${icon('grip')}</span>` : ''}</td>`;
   const selHead = (ids) => `<th class="sel-col"><input type="checkbox" id="selAll" aria-label="Selecionar todos" ${ids.length && ids.every((id) => ui.sel.has(id)) ? 'checked' : ''}/></th><th class="grip-col"></th>`;
-  const selBar = () => (ui.sel.size ? `<caption class="sel-bar"><span><b>${ui.sel.size}</b> selecionado(s)</span><button class="btn btn-sm btn-primary" type="button" id="selMove">${icon('move')}Mover…</button><button class="btn btn-sm btn-ghost" type="button" id="selClear">Limpar seleção</button></caption>` : '');
+  const selBar = () => (ui.sel.size ? `<caption class="sel-bar"><span><b>${ui.sel.size}</b> selecionado(s)</span><button class="btn btn-sm btn-primary" type="button" id="selMove">${icon('move')}Mover…</button><button class="btn btn-sm btn-danger" type="button" id="selDel">${icon('trash')}Excluir</button><button class="btn btn-sm btn-ghost" type="button" id="selClear">Limpar seleção</button></caption>` : '');
 
   function bindDrag(body, field) {
     if (!body) return;
@@ -528,6 +528,12 @@
     const all = $('#selAll'); if (all) all.addEventListener('change', () => { $$('tr[data-row]', body).forEach((r) => (all.checked ? ui.sel.add(r.dataset.row) : ui.sel.delete(r.dataset.row))); render(); });
     const sm = $('#selMove'); if (sm) sm.addEventListener('click', () => moveForm([...ui.sel], ctx));
     const sc = $('#selClear'); if (sc) sc.addEventListener('click', () => { ui.sel.clear(); render(); });
+    const sd = $('#selDel'); if (sd) sd.addEventListener('click', () => {
+      const ids = new Set(ui.sel), list = S().transactions.filter((t) => ids.has(t.id));
+      if (!list.length || !confirm(`Excluir ${list.length} lançamento(s)? Parcelados são excluídos por inteiro.`)) return;
+      S().transactions = S().transactions.filter((t) => !ids.has(t.id)); ui.sel.clear(); Core.save(); render();
+      toast(`${list.length} lançamento(s) excluídos`, { label: 'Desfazer', run: () => { S().transactions.push(...list); commit('Exclusão desfeita'); } });
+    });
     $$('[data-move-tx]').forEach((b) => b.addEventListener('click', () => moveForm([b.dataset.moveTx], ctx)));
   }
   function bindReorder() {
@@ -1191,6 +1197,8 @@
           <div class="field">${imp.header.total ? `<label>Total detectado na fatura</label><div class="kpi-value" style="font-size:20px;margin:0">${fmt.money(imp.header.total)}</div>
             <label class="check"><input type="checkbox" id="impUseTotal" ${imp.useTotal ? 'checked' : ''}/> Registrar como valor oficial da fatura</label>` : ''}</div>
         </div>
+        ${imp.header.bank ? `<div class="alert info mt" style="margin-bottom:0">${icon('lock')}<div><b>Extrato de conta corrente:</b> só os <b>Pix de saída</b> foram listados (Pix recebidos, salário, boletos e faturas ficam de fora). Nomes de pessoas foram trocados por “Pix para pessoa física” e não são gravados. Transferências para conta própria vêm desmarcadas.</div></div>` : ''}
+        ${imp.bankInvest && imp.bankInvest.length ? investImportHTML() : ''}
         ${imp.header.open ? `<div class="alert info mt" style="margin-bottom:0">${icon('info')}<div><b>Extrato em aberto:</b> a fatura ainda não fechou. O total mostrado é parcial e não foi marcado como valor oficial; as parcelas que o banco ainda vai lançar continuam vindo das compras já cadastradas. Fatura sugerida pelo dia de fechamento do cartão — confira.</div></div>` : ''}
         ${imp.fromPrints ? `<div class="alert mt" style="margin-bottom:0">${icon('alert')}<div>
           <b>Prints não mostram qual mês está selecionado no app.</b> Ajuste o campo “Fatura” para o mês da aba destacada no app do banco (ex.: “Jan 27”) — ele define as parcelas e evita lançamentos duplicados. Itens cortados no topo/rodapé do print podem vir sem data ou sem o nº de parcelas: confira.
@@ -1207,15 +1215,15 @@
             ${card(imp.account) ? `<td><select data-i="${i}" data-f="holderSel">${(() => { const h = importHolder(it); return holderOptions(card(imp.account), h, h.startsWith('new:') ? [{ id: h, name: h.slice(4) + ' (novo)' }] : []); })()}</select></td>` : ''}
             <td><div class="parc"><input type="number" min="1" max="72" data-i="${i}" data-f="n" value="${it.n}" /><span>de</span><input type="number" min="1" max="72" data-i="${i}" data-f="of" value="${it.of}" /></div></td>
             <td class="r"><input type="number" step="0.01" data-i="${i}" data-f="amount" value="${it.amount}" class="r" /></td>
-            <td>${it.dup ? `<span class="badge warn" title="${esc((it.dupOf ? it.dupOf.desc + ' · ' + fmt.date(it.dupOf.date) + ' · ' + it.dupOf.installments + 'x' : ''))}">já existe${it.dupOf ? ': ' + esc(it.dupOf.desc.slice(0, 22)) : ''}</span>` : it.income ? '<span class="badge" title="Entradas não são gastos — a renda é informada em Configurações">entrada</span>' : '<span class="badge good">novo</span>'}</td>
+            <td>${it.self ? '<span class="badge" title="Transferência entre suas contas — não é gasto">conta própria</span>' : ''}${it.dup ? `<span class="badge warn" title="${esc((it.dupOf ? it.dupOf.desc + ' · ' + fmt.date(it.dupOf.date) + ' · ' + it.dupOf.installments + 'x' : ''))}">já existe${it.dupOf ? ': ' + esc(it.dupOf.desc.slice(0, 22)) : ''}</span>` : it.income ? '<span class="badge" title="Entradas não são gastos — a renda é informada em Configurações">entrada</span>' : '<span class="badge good">novo</span>'}</td>
           </tr>`).join('')}</tbody>
         </table></div>
         <div class="toolbar mt" style="margin-bottom:0">
           <span><b>${sel.length}</b> selecionados · ${fmt.money(sum)}${imp.header.total ? ` <span class="muted">(fatura: ${fmt.money(imp.header.total)})</span>` : ''}</span>
           <span style="flex:1"></span>
-          ${imp.texts.length ? '' : '<!--'}<details class="raw"><summary>Ver texto lido</summary><pre>${esc(imp.texts.join('\n\n———\n\n')).slice(0, 20000)}</pre></details>${imp.texts.length ? '' : '-->'}
+          ${imp.texts.length && !imp.header.bank ? '' : '<!--'}<details class="raw"><summary>Ver texto lido</summary><pre>${imp.header.bank ? '' : esc(imp.texts.join('\n\n———\n\n')).slice(0, 20000)}</pre></details>${imp.texts.length && !imp.header.bank ? '' : '-->'}
           <button class="btn" id="impCancel">Descartar</button>
-          <button class="btn btn-primary" id="impGo" ${sel.length && imp.account && (!imp.fromPrints || imp.monthOk) ? '' : 'disabled'} title="${imp.fromPrints && !imp.monthOk ? 'Confirme o mês da fatura dos prints' : ''}">${icon('check')}Importar ${sel.length} lançamentos</button>
+          <button class="btn btn-primary" id="impGo" ${(sel.length || newInvestMoves().length && imp.investOn) && imp.account && (!imp.fromPrints || imp.monthOk) ? '' : 'disabled'} title="${imp.fromPrints && !imp.monthOk ? 'Confirme o mês da fatura dos prints' : ''}">${icon('check')}Importar ${sel.length} lançamentos</button>
         </div>
       </div>`;
   }
@@ -1252,7 +1260,16 @@
   function reparse() {
     const all = [];
     let header = {};
+    imp.bankInvest = [];
+    const bankItems = []; // cada Pix é um lançamento: não passa pela remoção de repetidos dos prints
     imp.texts.forEach((t) => {
+      if (Parsers.isBankStatement(t)) { // extrato de conta: só Pix de saída + movimentos de investimento
+        const b = Parsers.parseBankStatement(t);
+        header.bank = true;
+        bankItems.push(...b.pix);
+        imp.bankInvest.push(...b.invest);
+        return;
+      }
       const r = Parsers.parseText(t, imp.invoiceMonth);
       if (r.total && !header.total) header.total = r.total;
       if (r.detectedMonth && !header.invoiceMonth) header.invoiceMonth = r.detectedMonth; // só o vencimento lido do arquivo
@@ -1260,7 +1277,7 @@
       all.push(...r.items);
     });
     const textItems = Parsers.dedupe(all.splice(0)); // prints que se sobrepõem
-    all.push(...textItems);
+    all.push(...textItems, ...bankItems);
     imp.sheets.forEach((sh) => {
       const rows = sh.sheets[sh.sel].rows;
       const due = Parsers.detectSheetInvoice(rows);
@@ -1285,7 +1302,7 @@
     imp.items.forEach((it) => {
       it.dup = !!imp.account && isDuplicate(it);
       it.income = imp.account === 'conta' && it.amount < 0; // entrada (salário, Pix recebido) não é gasto
-      if (it.dup || it.income) it.on = false;
+      if (it.dup || it.income || it.self) it.on = false; // Pix para conta própria não é gasto
     });
   }
 
@@ -1318,6 +1335,7 @@
       const sheetText = imp.sheets.map((sh) => sh.sheets[sh.sel].rows.slice(0, 12).map((r) => (r || []).join(' ')).join('\n')).join('\n');
       imp.account = Importer.detectCard([...imp.texts, sheetText, ...imp.files].join('\n'), S().cards) || '';
       reparse();
+      if (imp.header.bank) { imp.account = 'conta'; imp.investOn = true; markDups(); }
       imp.useTotal = !imp.header.open; // total de extrato em aberto é parcial
       if (imp.header.open && !imp.header.invoiceMonth && card(imp.account)) {
         imp.invoiceMonth = firstInvoiceMonth(imp.account, new Date().toISOString().slice(0, 10)); // fatura que ainda vai fechar
@@ -1363,6 +1381,7 @@
     $$('[data-sheet]').forEach((sl) => sl.addEventListener('change', () => {
       const sh = imp.sheets[+sl.dataset.sh]; sh.sel = +sl.value; sh.map = Parsers.detectSheetMapping(sh.sheets[sh.sel].rows); sh.neg = Parsers.negativesAreExpenses(sh.sheets[sh.sel].rows, sh.map); reparse(); render();
     }));
+    const io = $('#impInvest'); if (io) io.addEventListener('change', () => { imp.investOn = io.checked; render(); });
     const mok = $('#impMonthOk'); if (mok) mok.addEventListener('change', () => { imp.monthOk = mok.checked; render(); });
     const mode = $('#impMode'); if (mode) mode.addEventListener('change', () => { imp.monthMode = mode.value; imp.items.forEach((it) => { it.on = true; }); markDups(); render(); });
 
@@ -1403,8 +1422,15 @@
         id: Core.uid(), account: imp.account, holder: holderFor(it), date: it.date, desc: it.desc.trim(), category: it.category,
         amount: Math.round(it.amount * 100) / 100, installments: Math.max(1, it.of), firstMonth: firstMonthFor(it), note: ''
       }));
+      let investAdded = 0;
+      if (imp.investOn && imp.bankInvest && imp.bankInvest.length) {
+        const inv = invState();
+        newInvestMoves().forEach((mv) => { inv.moves.push({ id: Core.uid(), ...mv, note: 'Importado do extrato' }); investAdded++; });
+      }
       if (imp.useTotal && imp.header.total && imp.account !== 'conta' && imp.monthMode === 'invoice') S().invoiceOverrides[imp.account + '|' + imp.invoiceMonth] = imp.header.total;
       const n = sel.length, acc = imp.account, mm = imp.invoiceMonth;
+      imp.bankInvest = [];
+      if (investAdded) toast(`${investAdded} movimento(s) registrados em Investimentos`);
       imp.items = []; imp.texts = []; imp.sheets = [];
       commit(`${n} lançamentos importados`);
       if (acc !== 'conta') { ui.cardSel = acc; ui.cardMonth = mm; location.hash = '#/cartoes'; }
@@ -1502,6 +1528,172 @@
   }
 
   // ======================================================
+  // INVESTIMENTOS
+  // ======================================================
+  const invState = () => { if (!S().investments) S().investments = { products: [], moves: [] }; return S().investments; };
+  const sameName = (a, b) => normTxt(a) === normTxt(b);
+  const IR_TABLE = [[180, 22.5], [360, 20], [720, 17.5], [Infinity, 15]];
+  const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000);
+  const todayISO = () => new Date().toISOString().slice(0, 10);
+
+  /** Movimentos que ainda não existem (mesma data, tipo e valor). */
+  function newInvestMoves() {
+    const inv = invState();
+    return (imp.bankInvest || []).filter((mv) => !inv.moves.some((x) => x.date === mv.date && x.type === mv.type && Math.abs(x.amount - mv.amount) < 0.01));
+  }
+  function investImportHTML() {
+    const novos = newInvestMoves(), all = imp.bankInvest;
+    const sum = (t, l) => l.filter((x) => x.type === t).reduce((a, x) => a + x.amount, 0);
+    return `<div class="alert mt" style="margin-bottom:0;background:var(--good-soft);border-color:transparent">${icon('piggy')}<div>
+      <b>Investimentos encontrados no extrato:</b> ${all.filter((x) => x.type === 'resgate').length} resgates (${fmt.money(sum('resgate', all))}) e ${all.filter((x) => x.type === 'aplicacao').length} aplicações (${fmt.money(sum('aplicacao', all))}).
+      ${novos.length < all.length ? `${all.length - novos.length} já estavam registrados.` : ''}
+      ${novos.length ? `<label class="check" style="margin-top:6px;display:flex"><input type="checkbox" id="impInvest" ${imp.investOn ? 'checked' : ''}/> Registrar ${novos.length} movimento(s) em Investimentos</label>` : ''}</div></div>`;
+  }
+
+  /** Cálculo de rendimento de um produto pela Selic atual (CDI ≈ Selic − 0,10 p.p.). */
+  function investCalc(p) {
+    const st = S().settings, inv = invState();
+    const selic = +st.selic || 0, cdi = Math.max(0, selic - 0.10) / 100;
+    const dCDI = Math.pow(1 + cdi, 1 / 252) - 1;              // CDI por dia útil
+    const d = dCDI * (+p.pctCDI || 100) / 100;                  // taxa do produto por dia útil
+    const single = inv.products.length === 1;
+    const moves = inv.moves.filter((m) => (single || sameName(m.product, p.name)) && m.date > (p.balanceDate || ''));
+    const aplic = moves.filter((m) => m.type === 'aplicacao').reduce((a, m) => a + m.amount, 0);
+    const resg = moves.filter((m) => m.type === 'resgate').reduce((a, m) => a + m.amount, 0);
+    const saldo = (+p.balance || 0) + aplic - resg;
+    const days = p.startDate ? Math.max(0, daysBetween(p.startDate, todayISO())) : 0;
+    const irAuto = IR_TABLE.find(([lim]) => days <= lim)[1];
+    const ir = p.irMode === 'auto' || p.irMode == null ? irAuto : +p.irMode;
+    const g = (n) => saldo * (Math.pow(1 + d, n) - 1);
+    const row = (n) => { const gross = g(n); return { gross, tax: gross * ir / 100, net: gross * (1 - ir / 100) }; };
+    return { selic, cdi: cdi * 100, rateDay: d * 100, rateYear: (Math.pow(1 + d, 252) - 1) * 100, saldo, aplic, resg, days, ir, irAuto, day: row(1), month: row(21), year: row(252) };
+  }
+
+  function viewInvest() {
+    const st = S().settings, inv = invState(), m = ui.month;
+    const calcs = inv.products.map((p) => ({ p, c: investCalc(p) }));
+    const tot = (k, f) => calcs.reduce((a, x) => a + x.c[k][f], 0);
+    const saldo = calcs.reduce((a, x) => a + x.c.saldo, 0);
+    const mm = (t) => inv.moves.filter((x) => x.type === t && x.date.slice(0, 7) === m).reduce((a, x) => a + x.amount, 0);
+    const f = ui.investFilter || 'all';
+    const moves = inv.moves.filter((x) => f === 'all' || x.type === f).slice().sort((a, b) => b.date.localeCompare(a.date));
+    const months = [...new Set(inv.moves.map((x) => x.date.slice(0, 7)))].sort().reverse().slice(0, 12);
+    const cdi = Math.max(0, (+st.selic || 0) - 0.10);
+    return `
+      <div class="grid grid-4">
+        <div class="panel kpi hero"><div class="kpi-label">${icon('piggy')}Total investido (estimado)</div><div class="kpi-value">${fmt.money(saldo)}</div><div class="kpi-foot">${inv.products.length} produto(s) · saldo informado + movimentos posteriores</div></div>
+        <div class="panel kpi"><div class="kpi-label">${icon('trend')}Rendimento líquido por mês</div><div class="kpi-value pos">${fmt.money(tot('month', 'net'))}</div><div class="kpi-foot">bruto ${fmt.money(tot('month', 'gross'))} − IR ${fmt.money(tot('month', 'tax'))}</div></div>
+        <div class="panel kpi"><div class="kpi-label">${icon('calendar')}Resgates em ${fmt.month(m)}</div><div class="kpi-value">${fmt.money(mm('resgate'))}</div><div class="kpi-foot">${inv.moves.filter((x) => x.type === 'resgate' && x.date.slice(0, 7) === m).length} resgate(s)</div></div>
+        <div class="panel kpi"><div class="kpi-label">${icon('plus')}Aplicações em ${fmt.month(m)}</div><div class="kpi-value">${fmt.money(mm('aplicacao'))}</div><div class="kpi-foot">saldo do mês: ${fmt.money(mm('aplicacao') - mm('resgate'))}</div></div>
+      </div>
+
+      <div class="grid grid-main mt">
+        <div class="panel">
+          <div class="panel-head"><h2>Meus investimentos</h2><span class="spacer"></span><button class="btn btn-sm btn-primary" data-act="inv-new">${icon('plus')}Adicionar investimento</button></div>
+          ${calcs.length ? calcs.map(({ p, c }) => `
+            <div class="inv-card">
+              <div class="panel-head" style="margin-bottom:10px"><div class="avatar">${icon('piggy')}</div><div><h3>${esc(p.name)}</h3><div class="cell-sub">${p.pctCDI || 100}% do CDI · ${c.rateYear.toFixed(2).replace('.', ',')}% a.a. bruto · desde ${p.startDate ? fmt.date(p.startDate) : '—'} (${c.days} dias)</div></div><span class="spacer"></span>
+                <button class="icon-btn" data-invedit="${p.id}" aria-label="Editar">${icon('edit')}</button><button class="icon-btn btn-danger" data-invdel="${p.id}" aria-label="Excluir">${icon('trash')}</button></div>
+              <div class="inv-saldo">
+                <div><span class="cell-sub">Saldo informado em ${p.balanceDate ? fmt.date(p.balanceDate) : '—'}</span><b>${fmt.money(p.balance)}</b></div>
+                <div><span class="cell-sub">+ aplicações depois</span><b class="pos">${fmt.money(c.aplic)}</b></div>
+                <div><span class="cell-sub">− resgates depois</span><b class="neg">${fmt.money(c.resg)}</b></div>
+                <div><span class="cell-sub">Saldo atual estimado</span><b>${fmt.money(c.saldo)}</b></div>
+              </div>
+              <table class="inv-table"><thead><tr><th>Rendimento</th><th class="r">Bruto</th><th class="r">IR (${String(c.ir).replace('.', ',')}%)</th><th class="r">Líquido</th></tr></thead>
+                <tbody>
+                  <tr><td>Por dia útil</td><td class="r">${fmt.money(c.day.gross)}</td><td class="r neg">−${fmt.money(c.day.tax)}</td><td class="r pos"><b>${fmt.money(c.day.net)}</b></td></tr>
+                  <tr><td>Por mês <span class="cell-sub">(21 dias úteis)</span></td><td class="r">${fmt.money(c.month.gross)}</td><td class="r neg">−${fmt.money(c.month.tax)}</td><td class="r pos"><b>${fmt.money(c.month.net)}</b></td></tr>
+                  <tr><td>Em 12 meses <span class="cell-sub">(252 dias úteis)</span></td><td class="r">${fmt.money(c.year.gross)}</td><td class="r neg">−${fmt.money(c.year.tax)}</td><td class="r pos"><b>${fmt.money(c.year.net)}</b></td></tr>
+                </tbody></table>
+              <div class="cell-sub" style="margin-top:6px">IR ${p.irMode && p.irMode !== 'auto' ? 'definido manualmente' : `pela tabela regressiva (${c.days} dias de aplicação)`}. Estimativa sem novos aportes e com a Selic constante.</div>
+            </div>`).join('') : `<div class="empty">Nenhum investimento cadastrado.<br>Clique em <b>Adicionar investimento</b> e informe o saldo atual (ex.: Cofrinhos, 100% do CDI).</div>`}
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Taxa de referência</h2></div>
+          <form id="selicForm" class="form-grid" style="grid-template-columns:1fr 1fr">
+            <div class="field"><label>Selic meta (% a.a.)</label><input type="number" step="0.01" min="0" name="selic" value="${st.selic ?? 13.75}" /></div>
+            <div class="field"><label>Atualizada em</label><input type="date" name="selicDate" value="${st.selicDate || ''}" /></div>
+            <div class="field full"><button class="btn btn-sm" type="submit">Salvar taxa</button></div>
+          </form>
+          <div class="list mt">
+            <div class="list-item"><div class="grow">CDI estimado</div><b>${String(cdi.toFixed(2)).replace('.', ',')}% a.a.</b></div>
+            <div class="list-item"><div class="grow">CDI por dia útil</div><b>${((Math.pow(1 + cdi / 100, 1 / 252) - 1) * 100).toFixed(4).replace('.', ',')}%</b></div>
+          </div>
+          <div class="cell-sub mt"><b>IR (tabela regressiva de renda fixa):</b><br>até 180 dias: 22,5% · 181 a 360: 20% · 361 a 720: 17,5% · acima de 720: 15%.<br>O CDI costuma ficar 0,10 p.p. abaixo da Selic. Confira a Selic após cada reunião do Copom (a cada ~45 dias). IOF só incide em resgates com menos de 30 dias e não está no cálculo.</div>
+        </div>
+      </div>
+
+      <div class="panel mt">
+        <div class="panel-head"><h2>Resgates e aplicações</h2><span class="spacer"></span>
+          <div class="segmented" id="invFilter">${[['all', 'Todos'], ['resgate', 'Resgates'], ['aplicacao', 'Aplicações']].map(([k, v]) => `<button type="button" data-f="${k}" class="${f === k ? 'active' : ''}">${v}</button>`).join('')}</div>
+          <button class="btn btn-sm btn-primary" data-act="mv-new">${icon('plus')}Anotar resgate / aplicação</button></div>
+        ${months.length ? `<div class="chips" style="margin-bottom:12px">${months.map((k) => { const r = inv.moves.filter((x) => x.date.slice(0, 7) === k && x.type === 'resgate').reduce((a, x) => a + x.amount, 0), ap = inv.moves.filter((x) => x.date.slice(0, 7) === k && x.type === 'aplicacao').reduce((a, x) => a + x.amount, 0); return `<div class="chip" style="cursor:default"><div class="m">${fmt.month(k)}</div><div class="v"><span class="neg">−${fmt.money(r)}</span> · <span class="pos">+${fmt.money(ap)}</span></div></div>`; }).join('')}</div>` : ''}
+        <div class="table-wrap"><table>
+          <thead><tr><th>Data</th><th>Tipo</th><th>Investimento</th><th>Observação</th><th class="r">Valor</th><th></th></tr></thead>
+          <tbody>${moves.length ? moves.map((x) => `<tr>
+            <td class="num">${fmt.date(x.date)}</td>
+            <td>${x.type === 'resgate' ? '<span class="badge warn">Resgate</span>' : '<span class="badge good">Aplicação</span>'}</td>
+            <td>${esc(x.product || '')}</td><td class="cell-sub">${esc(x.note || '')}</td>
+            <td class="r ${x.type === 'resgate' ? 'neg' : 'pos'}"><b>${x.type === 'resgate' ? '−' : '+'}${fmt.money(x.amount)}</b></td>
+            <td><div class="row-actions"><button class="icon-btn" data-mvedit="${x.id}" aria-label="Editar">${icon('edit')}</button><button class="icon-btn btn-danger" data-mvdel="${x.id}" aria-label="Excluir">${icon('trash')}</button></div></td>
+          </tr>`).join('') : '<tr><td colspan="6" class="empty">Nenhum movimento. Importe o extrato da conta em “Importar faturas” ou anote manualmente.</td></tr>'}</tbody>
+          ${moves.length ? `<tfoot><tr><td colspan="4">${moves.length} movimento(s)</td><td class="r">${fmt.money(moves.reduce((a, x) => a + (x.type === 'resgate' ? -x.amount : x.amount), 0))}</td><td></td></tr></tfoot>` : ''}
+        </table></div>
+      </div>`;
+  }
+  function productForm(p) {
+    const isNew = !p;
+    p = p || { name: 'Cofrinhos', balance: '', balanceDate: todayISO(), pctCDI: 100, startDate: '', irMode: 'auto' };
+    openModal(`
+      <h2>${isNew ? 'Adicionar investimento' : 'Editar investimento'}</h2>
+      <p class="desc">Informe o saldo como aparece no app do banco. Resgates e aplicações com data posterior ajustam o saldo automaticamente.</p>
+      <div class="form-grid">
+        <div class="field full"><label>Nome</label><input type="text" name="name" required value="${esc(p.name)}" placeholder="Ex.: Cofrinhos, CDB, Tesouro Selic" /></div>
+        <div class="field"><label>Saldo (R$)</label><input type="number" step="0.01" min="0" name="balance" required value="${p.balance}" /></div>
+        <div class="field"><label>Saldo atualizado em</label><input type="date" name="balanceDate" required value="${p.balanceDate || ''}" /></div>
+        <div class="field"><label>Rentabilidade (% do CDI)</label><input type="number" step="0.1" min="0" name="pctCDI" value="${p.pctCDI ?? 100}" /></div>
+        <div class="field"><label>Aplicado desde</label><input type="date" name="startDate" value="${p.startDate || ''}" /><span class="hint">Define a alíquota do IR.</span></div>
+        <div class="field full"><label>Imposto de renda</label><select name="irMode">${[['auto', 'Automático (tabela regressiva pelo prazo)'], ['22.5', '22,5%'], ['20', '20%'], ['17.5', '17,5%'], ['15', '15%'], ['0', 'Isento (LCI, LCA, poupança)']].map(([k, v]) => `<option value="${k}" ${String(p.irMode ?? 'auto') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      </div>${actions()}`, (f) => {
+      const data = { name: f.get('name').trim(), balance: +f.get('balance') || 0, balanceDate: f.get('balanceDate'), pctCDI: +f.get('pctCDI') || 100, startDate: f.get('startDate'), irMode: f.get('irMode') };
+      const inv = invState();
+      if (isNew) inv.products.push({ id: Core.uid(), ...data }); else Object.assign(p, data);
+      commit('Investimento salvo');
+    });
+  }
+  function moveInvForm(x) {
+    const isNew = !x, inv = invState();
+    x = x || { date: todayISO(), type: 'resgate', amount: '', product: (inv.products[0] || {}).name || 'Cofrinhos', note: '' };
+    openModal(`
+      <h2>${isNew ? 'Anotar resgate / aplicação' : 'Editar movimento'}</h2>
+      <div class="form-grid">
+        <div class="field"><label>Tipo</label><select name="type"><option value="resgate" ${x.type === 'resgate' ? 'selected' : ''}>Resgate (saiu do investimento)</option><option value="aplicacao" ${x.type === 'aplicacao' ? 'selected' : ''}>Aplicação (entrou no investimento)</option></select></div>
+        <div class="field"><label>Data</label><input type="date" name="date" required value="${x.date}" /></div>
+        <div class="field"><label>Valor (R$)</label><input type="number" step="0.01" min="0" name="amount" required value="${x.amount}" /></div>
+        <div class="field"><label>Investimento</label><input type="text" name="product" value="${esc(x.product || '')}" list="invProds" /><datalist id="invProds">${inv.products.map((p) => `<option value="${esc(p.name)}">`).join('')}</datalist></div>
+        <div class="field full"><label>Observação</label><input type="text" name="note" value="${esc(x.note || '')}" placeholder="Ex.: para pagar a fatura" /></div>
+      </div>${actions()}`, (f) => {
+      const data = { type: f.get('type'), date: f.get('date'), amount: +f.get('amount') || 0, product: f.get('product').trim(), note: f.get('note').trim() };
+      if (isNew) inv.moves.push({ id: Core.uid(), ...data }); else Object.assign(x, data);
+      commit('Movimento salvo');
+    });
+  }
+  function afterInvest() {
+    const inv = invState();
+    $('#selicForm').addEventListener('submit', (e) => { e.preventDefault(); const f = new FormData(e.target); S().settings.selic = +f.get('selic') || 0; S().settings.selicDate = f.get('selicDate'); commit('Taxa atualizada'); });
+    $$('#invFilter button').forEach((b) => b.addEventListener('click', () => { ui.investFilter = b.dataset.f; render(); }));
+    $$('[data-invedit]').forEach((b) => b.addEventListener('click', () => productForm(inv.products.find((p) => p.id === b.dataset.invedit))));
+    $$('[data-invdel]').forEach((b) => b.addEventListener('click', () => { const p = inv.products.find((x) => x.id === b.dataset.invdel); if (confirm(`Excluir “${p.name}”? Os movimentos continuam anotados.`)) { inv.products = inv.products.filter((x) => x !== p); commit('Investimento excluído'); } }));
+    $$('[data-mvedit]').forEach((b) => b.addEventListener('click', () => moveInvForm(inv.moves.find((x) => x.id === b.dataset.mvedit))));
+    $$('[data-mvdel]').forEach((b) => b.addEventListener('click', () => {
+      const x = inv.moves.find((y) => y.id === b.dataset.mvdel);
+      inv.moves = inv.moves.filter((y) => y !== x); Core.save(); render();
+      toast('Movimento excluído', { label: 'Desfazer', run: () => { inv.moves.push(x); commit('Exclusão desfeita'); } });
+    }));
+  }
+
+  // ======================================================
   // EXCLUIR LANÇAMENTOS DO MÊS
   // ======================================================
   /** Lançamentos atingidos: 'charge' = com cobrança na fatura/mês; 'purchase' = compra feita no mês. */
@@ -1577,6 +1769,7 @@
     fixas: { title: 'Despesas fixas', view: viewFixas, after: afterFixas },
     lancamentos: { title: 'Lançamentos', view: viewLancamentos, after: afterLancamentos },
     importar: { title: 'Importar faturas', view: viewImportar, after: afterImportar },
+    investimentos: { title: 'Investimentos', view: viewInvest, after: afterInvest },
     config: { title: 'Configurações', view: viewConfig, after: afterConfig }
   };
   const routeName = () => (location.hash.replace(/^#\/?/, '').split('/')[0] || 'dashboard');
@@ -1596,7 +1789,7 @@
   }
   const ACT = {
     'card-new': () => cardForm(), 'card-edit': () => cardForm(card(ui.cardSel)), 'inv-override': () => overrideForm(),
-    'tx-new': () => txForm(), 'tx-new-card': () => txForm(null, { account: ui.cardSel }), 'bulk-del-card': () => bulkDeleteForm({ account: ui.cardSel, month: ui.cardMonth || ui.month }), 'fix-new': () => fixedForm(), 'extra-new': () => extraForm()
+    'tx-new': () => txForm(), 'tx-new-card': () => txForm(null, { account: ui.cardSel }), 'bulk-del-card': () => bulkDeleteForm({ account: ui.cardSel, month: ui.cardMonth || ui.month }), 'fix-new': () => fixedForm(), 'extra-new': () => extraForm(), 'inv-new': () => productForm(), 'mv-new': () => moveInvForm()
   };
 
   function applyTheme() {

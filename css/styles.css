@@ -354,6 +354,15 @@ tr.is-sel td { background: var(--primary-soft); }
 .sel-bar { caption-side: top; text-align: left; padding: 8px 12px; margin-bottom: 8px; border-radius: 10px; background: var(--primary-soft); }
 .sel-bar > * { margin-right: 10px; vertical-align: middle; }
 
+/* Investimentos */
+.inv-card { border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; background: var(--surface-2); }
+.inv-saldo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.inv-saldo > div { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; }
+.inv-saldo b { font-family: var(--font-display); font-size: 16px; font-variant-numeric: tabular-nums; }
+.inv-table { background: var(--surface); border-radius: 10px; }
+.inv-table td, .inv-table th { padding: 8px 10px; }
+@media (max-width: 860px) { .inv-saldo { grid-template-columns: 1fr 1fr; } }
+
 /* ===================== Responsivo ===================== */
 @media (max-width: 1180px) {
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
