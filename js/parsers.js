@@ -3,7 +3,7 @@
  */
 (function (root) {
   const MONTHS = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
-  const SKIP = /PAGAMENTO|PAGTO\b|SALDO ANTERIOR|TOTAL D[AEO]|LIMITE|CR[EÉ]DITO ROTATIVO|PARCELAMENTO DA FATURA|VALOR DO DOCUMENTO|ENCARGOS/i;
+  const SKIP = /PAGAMENTO|PAGTO\b|EFETUADO|SALDO ANTERIOR|TOTAL D[AEO]|LIMITE|CR[EÉ]DITO ROTATIVO|PARCELAMENTO DA FATURA|VALOR DO DOCUMENTO|ENCARGOS/i;
   const META = /^(cart[aã]o\s+(f[ií]sico|virtual)(\s+adicional)?|compra|reembolso|estorno|pix|d[eé]bito)$/i;
 
   const toNum = (s) => +String(s).replace(/\s/g, '').replace(/\./g, '').replace(',', '.');
@@ -29,11 +29,13 @@
   /** Metadados da fatura: vencimento e total. */
   function detectHeader(text) {
     const out = {};
-    text = text.replace(/[ \t]+/g, ' ');
+    text = despace(text).replace(/[ \t]+/g, ' ');
     const v = text.match(/Vencimento[\s\S]{0,120}?(\d{2})\/(\d{2})\/(\d{4})/i);
     if (v) { out.dueDate = `${v[3]}-${v[2]}-${v[1]}`; out.invoiceMonth = `${v[3]}-${v[2]}`; }
     const t = text.match(/Total\s+(?:da\s+)?fatura[\s\S]{0,120}?R\s?\$\s*([\d.]+,\d{2})/i);
     if (t) out.total = toNum(t[1]);
+    const t2 = text.match(/Total\s+desta\s+fatura[^\d\n]{0,30}(?:R\s?\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i); // Itaú
+    if (t2) out.total = toNum(t2[1]);
     if (/extrato\s+em\s+aberto|situa[cç][aã]o\s+do\s+extrato:?\s*em\s+aberto|fatura\s+(em\s+)?aberta|valores\s+sujeitos\s+a\s+altera/i.test(text)) out.open = true;
     return out;
   }
@@ -293,7 +295,22 @@
     });
   }
 
+  /** Alguns PDFs (ex.: Itaú) trazem espaços dentro de números e datas: "5.02 8,35", "5.028 ,35", "24/ 09". */
+  function despace(text) {
+    return text.split('\n').map((l) => l
+      .replace(/(\d) +([.,\/])(?=\d)/g, '$1$2')              // "5.028 ,35" → "5.028,35" · "01/10 /2026"
+      .replace(/(\d[.,\/]) +(\d)/g, '$1$2')                  // "95, 00" → "95,00" · "24/ 09" → "24/09"
+      .replace(/(\.\d{1,2}) +(\d{1,2})(?=,\d{2}\b)/g, (m, a, b) => (a.length - 1 + b.length === 3 ? a + b : m)) // "5.02 8,35"
+      .replace(/(,\d) +(\d)\b/g, '$1$2')                     // "8,3 5" → "8,35"
+      .replace(/\b(\d{2}\/\d) (\d)\b/g, '$1$2')               // "10/1 0" → "10/10"
+      .replace(/(^|\s{2,})(\d{1,2}) (\d{1,2}),(\d{2})\b/g, (m, sp, a, b, c) => (a.length + b.length <= 3 ? `${sp}${a}${b},${c}` : m)) // "57 3,42" → "573,42" (sozinho na coluna)
+      .replace(/(^|\s{2,})(\d) (\d{3}),(\d{2})\b/g, '$1$2.$3,$4')  // "1 234,56" → "1.234,56"
+      .replace(/\b(\d{2}\/\d{2}\/\d{2,3}) (\d{1,2})\b/g, (m, a, b) => (a.length + b.length === 10 ? a + b : m)) // "01/11/202 6"
+    ).join('\n');
+  }
+
   function parseText(text, invoiceMonth) {
+    text = despace(text);
     const header = detectHeader(text);
     const month = invoiceMonth || header.invoiceMonth || '';
     const a = parseStatementLines(text, month);
@@ -494,6 +511,6 @@
     return rows.filter((r) => r.some((c) => String(c).trim() !== ''));
   }
 
-  const api = { isBankStatement, parseBankStatement, normalizeStatement, detectSheetInvoice, cleanMerchant, cellToDate, cellToNumber, cellToParcela, detectSheetMapping, sheetColumns, negativesAreExpenses, sheetToItems, parseCSV, parseText, parseStatementLines, parseAppScreens, detectHeader, guessCategory, dedupe, inferYear, ymAdd, ymDiff };
+  const api = { despace, isBankStatement, parseBankStatement, normalizeStatement, detectSheetInvoice, cleanMerchant, cellToDate, cellToNumber, cellToParcela, detectSheetMapping, sheetColumns, negativesAreExpenses, sheetToItems, parseCSV, parseText, parseStatementLines, parseAppScreens, detectHeader, guessCategory, dedupe, inferYear, ymAdd, ymDiff };
   if (typeof module !== 'undefined') module.exports = api; else root.Parsers = api;
 })(typeof window !== 'undefined' ? window : globalThis);

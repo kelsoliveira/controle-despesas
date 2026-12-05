@@ -1317,7 +1317,8 @@
       if (it.repeat || it.maybeRepeat) return;
       for (let j = i + 1; j < list.length; j++) {
         const o = list[j];
-        if (o.repeat || o.maybeRepeat || o.date !== it.date || o.of !== it.of || Math.abs(o.amount - it.amount) > 0.015) continue;
+        const tol = Math.max(0.015, Math.min(1, Math.abs(it.amount) * 0.002)); // 1ª parcela absorve o arredondamento (ex.: 76,71 e 76,66)
+        if (o.repeat || o.maybeRepeat || o.date !== it.date || o.of !== it.of || Math.abs(o.amount - it.amount) > tol) continue;
         if (o.n !== it.n) { o.repeat = true; o.on = false; } // ex.: 02/10 e 03/10 da mesma compra (próximas faturas)
         else if (Math.abs(o.amount - it.amount) < 0.005) o.maybeRepeat = true; // mesma parcela e valor: só avisa
       }
