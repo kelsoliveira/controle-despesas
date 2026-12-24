@@ -2,3 +2,15 @@
 controle-despesas*.json
 backups/
 *.pdf
+
+# Planilhas e extratos importados
+*.xlsx
+*.xls
+*.csv
+
+# Prints de faturas e extratos
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.heic
